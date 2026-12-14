@@ -4,6 +4,8 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kcmutils as KCM
 import QtQuick.Dialogs as QtDialogs
+import org.kde.plasma.plasmoid
+import org.kde.plasma.plasma5support as Plasma5Support
 import org.kde.plasma.private.mpris as Mpris
 
 
@@ -20,6 +22,87 @@ KCM.SimpleKCM {
 
     property var preferredIdentities: {
         return cfg_preferredPlayerIdentity ? cfg_preferredPlayerIdentity.split(',').filter(x => x) : []
+    }
+
+    function shellQuote(str) {
+        return "'" + str.replace(/'/g, "'\\''") + "'"
+    }
+
+    function urlToPath(url) {
+        return decodeURIComponent(url.toString().replace(/^file:\/\//, ""))
+    }
+
+    function isFont(value) {
+        return value !== null && typeof value === "object" && "family" in value
+    }
+
+    function showMessage(type, text) {
+        transferMessage.type = type
+        transferMessage.text = text
+        transferMessage.visible = true
+    }
+
+    // the configuration also exposes read-only "<key>Default" entries, skip those
+    function settingKeys() {
+        const keys = Plasmoid.configuration.keys()
+        return keys.filter(key => !(key.endsWith("Default") && keys.includes(key.slice(0, -"Default".length))))
+    }
+
+    function exportConfig(path) {
+        const settings = {}
+        settingKeys().forEach(key => {
+            // prefer the values shown on this page so unapplied changes are exported too
+            const value = ("cfg_" + key) in generalConfigPage ? generalConfigPage["cfg_" + key] : Plasmoid.configuration[key]
+            settings[key] = isFont(value) ? {
+                family: value.family,
+                styleName: value.styleName,
+                pointSize: value.pointSize,
+                weight: value.weight,
+                italic: value.italic,
+                underline: value.underline,
+                strikeout: value.strikeout,
+            } : value
+        })
+        const json = JSON.stringify({ plugin: Plasmoid.pluginName, config: settings }, null, 4)
+        fileIO.run("printf '%s\\n' " + shellQuote(json) + " > " + shellQuote(path), i18n("Could not write %1", path), () => {
+            showMessage(Kirigami.MessageType.Positive, i18n("Configuration exported to %1", path))
+        })
+    }
+
+    function importConfig(path) {
+        fileIO.run("cat -- " + shellQuote(path), i18n("Could not read %1", path), stdout => {
+            let settings
+            try {
+                settings = JSON.parse(stdout).config
+            } catch (e) {}
+            if (!settings || typeof settings !== "object") {
+                showMessage(Kirigami.MessageType.Error, i18n("%1 is not a valid PlasMusic Toolbar configuration file.", path))
+                return
+            }
+            const config = Plasmoid.configuration
+            settingKeys().forEach(key => {
+                let value = settings[key]
+                if (isFont(config[key]) && isFont(value)) {
+                    value = Qt.font(value)
+                } else if (value === undefined || typeof value !== typeof config[key]) {
+                    // unknown or mismatching entries are left untouched
+                    return
+                }
+                config[key] = value
+                // keep this page in sync, otherwise applying it would revert the imported values
+                if (("cfg_" + key) in generalConfigPage) {
+                    generalConfigPage["cfg_" + key] = value
+                }
+            })
+            config.writeConfig()
+            showMessage(Kirigami.MessageType.Positive, i18n("Configuration imported from %1", path))
+        })
+    }
+
+    header: Kirigami.InlineMessage {
+        id: transferMessage
+        visible: false
+        showCloseButton: true
     }
 
     Kirigami.FormLayout {
@@ -169,6 +252,72 @@ KCM.SimpleKCM {
             textFromValue: function(text) { return text + "%"; }
             valueFromText: function(value) { return parseInt(value); }
         }
+
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: i18n("Configuration")
+        }
+
+        RowLayout {
+            Kirigami.FormData.label: i18n("Settings file:")
+
+            Button {
+                icon.name: "document-export"
+                text: i18n("Export…")
+                onClicked: exportDialog.open()
+                ToolTip.visible: hovered
+                ToolTip.text: i18n("Save all settings of this widget to a file")
+            }
+
+            Button {
+                icon.name: "document-import"
+                text: i18n("Import…")
+                onClicked: importDialog.open()
+                ToolTip.visible: hovered
+                ToolTip.text: i18n("Load settings from a file and apply them immediately")
+            }
+        }
+    }
+
+    Plasma5Support.DataSource {
+        id: fileIO
+        engine: "executable"
+        connectedSources: []
+
+        property var pending: ({})
+
+        function run(cmd, errorText, callback) {
+            pending[cmd] = { errorText, callback }
+            connectSource(cmd)
+        }
+
+        onNewData: (sourceName, data) => {
+            const job = pending[sourceName]
+            delete pending[sourceName]
+            disconnectSource(sourceName)
+            if (data["exit code"] !== 0) {
+                showMessage(Kirigami.MessageType.Error, job.errorText)
+            } else {
+                job.callback(data.stdout)
+            }
+        }
+    }
+
+    QtDialogs.FileDialog {
+        id: exportDialog
+        title: i18n("Export Configuration")
+        fileMode: QtDialogs.FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: [i18n("JSON files (*.json)"), i18n("All files (*)")]
+        onAccepted: exportConfig(urlToPath(selectedFile))
+    }
+
+    QtDialogs.FileDialog {
+        id: importDialog
+        title: i18n("Import Configuration")
+        fileMode: QtDialogs.FileDialog.OpenFile
+        nameFilters: [i18n("JSON files (*.json)"), i18n("All files (*)")]
+        onAccepted: importConfig(urlToPath(selectedFile))
     }
 
     QtDialogs.FontDialog {
