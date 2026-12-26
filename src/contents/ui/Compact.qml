@@ -138,6 +138,7 @@ Item {
             Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
 
             size: compact.iconSize
+            vertical: !horizontal
             icon: plasmoid.configuration.panelIcon
             imageUrl: player.artUrl
             imageRadius: plasmoid.configuration.albumCoverRadius

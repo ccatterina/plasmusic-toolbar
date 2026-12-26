@@ -16,19 +16,22 @@ Item {
     property var imageRadius: null
     property var icon: null
     property real size: Kirigami.Units.iconSizes.medium
+    // in a vertical panel the width is limited, so a wide image gets less tall instead of wider
+    property bool vertical: false
     property bool imageReady: imageComponent.status == Image.Ready
     property string imageColor: imageColors.dominant
     property bool fallbackToIconWhenImageNotAvailable: false
     visible: type === PanelIcon.Type.Icon || imageReady || (fallbackToIconWhenImageNotAvailable && !imageReady)
 
-    implicitHeight: size
-    implicitWidth: {
+    readonly property real aspectRatio: {
         if (type === PanelIcon.Type.Image && imageReady && imageComponent.implicitHeight > 0) {
-            return size * (imageComponent.implicitWidth / imageComponent.implicitHeight);
+            return imageComponent.implicitWidth / imageComponent.implicitHeight;
         } else {
-            return size;
+            return 1;
         }
     }
+    implicitWidth: vertical ? Math.min(size, size * aspectRatio) : size * aspectRatio
+    implicitHeight: vertical ? Math.min(size, size / aspectRatio) : size
 
     Kirigami.Icon {
         visible: type === PanelIcon.Type.Icon || (fallbackToIconWhenImageNotAvailable && !imageReady)
@@ -50,7 +53,8 @@ Item {
         id: imageComponent
         visible: type === PanelIcon.Type.Image
         anchors.fill: parent
-        sourceSize: Qt.size(root.implicitWidth * Screen.devicePixelRatio, root.implicitHeight * Screen.devicePixelRatio)
+        // only the height: the width follows the image, using implicitWidth here would be a binding loop
+        sourceSize.height: root.size * Screen.devicePixelRatio
         source: root.imageUrl
         fillMode: Image.PreserveAspectFit
         onStatusChanged: {
