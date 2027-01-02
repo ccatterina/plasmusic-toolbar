@@ -1,5 +1,6 @@
 import "./components"
 import QtQuick
+import QtQuick.Window
 import QtQuick.Layouts
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
@@ -69,15 +70,101 @@ Item {
             placeholderSource: albumPlaceholder
             imageSource: player.artUrl
 
+            property bool _grabInProgress: false
+            property bool _grabQueued: false
+            property string _lastExtractedSource: ""
+
+            function scheduleColorUpdate() {
+                if (!root.albumCoverBackground || !root.thumbnailVisible) {
+                    return;
+                }
+                fullColorUpdateTimer.restart();
+            }
+
+            function performColorGrab() {
+                if (!root.albumCoverBackground || !root.thumbnailVisible) {
+                    return;
+                }
+                if (albumArtFull.status !== Image.Ready || !albumArtFull.visible
+                        || albumArtFull.width < 1 || albumArtFull.height < 1
+                        || !root.Window.window || !root.Window.window.visible) {
+                    return;
+                }
+                if (albumArtFull._grabInProgress) {
+                    albumArtFull._grabQueued = true;
+                    return;
+                }
+                const currentSource = String(albumArtFull.source);
+                albumArtFull._grabInProgress = true;
+                const started = albumArtFull.grabToImage(function(result) {
+                    if (!albumArtFull) {
+                        return;
+                    }
+                    albumArtFull._grabInProgress = false;
+                    if (result && root.albumCoverBackground && root.thumbnailVisible) {
+                        albumArtFull._lastExtractedSource = currentSource;
+                        imageColors.source = result.image;
+                    }
+                    if (albumArtFull._grabQueued) {
+                        albumArtFull._grabQueued = false;
+                        fullColorUpdateTimer.restart();
+                    }
+                }, Qt.size(128, 128));
+                if (!started) {
+                    albumArtFull._grabInProgress = false;
+                }
+            }
+
+            Timer {
+                id: fullColorUpdateTimer
+                interval: 50
+                repeat: false
+                onTriggered: albumArtFull.performColorGrab()
+            }
+
+            Connections {
+                target: root.Window.window
+                function onVisibleChanged() {
+                    if (root.Window.window && root.Window.window.visible
+                            && String(albumArtFull.source) !== albumArtFull._lastExtractedSource) {
+                        albumArtFull.scheduleColorUpdate();
+                    }
+                }
+            }
+
+            onSourceChanged: {
+                albumArtFull._lastExtractedSource = "";
+            }
+
             onStatusChanged: {
                 if (status === Image.Ready) {
-                    imageColors.update()
+                    albumArtFull.scheduleColorUpdate();
+                }
+            }
+
+            onVisibleChanged: {
+                if (visible && status === Image.Ready
+                        && String(albumArtFull.source) !== albumArtFull._lastExtractedSource) {
+                    albumArtFull.scheduleColorUpdate();
+                }
+            }
+
+            onWidthChanged: {
+                if (width >= 1 && height >= 1 && status === Image.Ready
+                        && String(albumArtFull.source) !== albumArtFull._lastExtractedSource) {
+                    albumArtFull.scheduleColorUpdate();
+                }
+            }
+
+            onHeightChanged: {
+                if (width >= 1 && height >= 1 && status === Image.Ready
+                        && String(albumArtFull.source) !== albumArtFull._lastExtractedSource) {
+                    albumArtFull.scheduleColorUpdate();
                 }
             }
 
             Kirigami.ImageColors {
                 id: imageColors
-                source: albumArtFull
                 readonly property color bgColor: average
                 readonly property var bgColorBrightness: Kirigami.ColorUtils.brightnessForColor(bgColor)
                 readonly property color contrastColor: bgColorBrightness === Kirigami.ColorUtils.Dark ? "white" : "black"
