@@ -141,6 +141,7 @@ Item {
             icon: plasmoid.configuration.panelIcon
             imageUrl: player.artUrl
             imageRadius: plasmoid.configuration.albumCoverRadius
+            extractColors: compact.colorsFromAlbumCover
             fallbackToIconWhenImageNotAvailable: plasmoid.configuration.fallbackToIconWhenArtNotAvailable
             type: {
                 if (!plasmoid.configuration.useAlbumCoverAsPanelIcon) {
